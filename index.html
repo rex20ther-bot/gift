@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>A Little Gift</title>
+<meta name="claude:search" content="An animated New Year countdown gift on a plain dark screen. A glowing clock counts down to midnight with a fuse string hanging from it. Just before 12:00 a 3D cartoon character in a cream hoodie walks in and lights the string; at midnight the clock explodes like a firework and the sparks slowly gather into Happy New Year. He then holds out a rose and a letter that opens when tapped.">
+<style>
+  html,body{margin:0;height:100%;background:#02030a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  canvas{display:block;position:fixed;inset:0;width:100vw;height:100vh;height:100dvh}
+  #hint{position:fixed;left:0;right:0;bottom:calc(6vh + env(safe-area-inset-bottom));text-align:center;color:#fff3d6;
+    font-size:clamp(15px,2.1vw,19px);text-shadow:0 0 10px rgba(0,0,0,.9),0 0 14px rgba(255,180,90,.5);
+    pointer-events:none;transition:opacity .6s;padding:0 24px;opacity:0}
+  #hint.show{opacity:1}
+  .btn{position:fixed;border:1px solid rgba(255,230,190,.35);background:rgba(10,12,30,.55);color:#ffeccc;border-radius:999px;
+    font-size:15px;padding:9px 15px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .6s}
+  .btn:active{transform:scale(.96)}
+  #mute{top:calc(14px + env(safe-area-inset-top));right:14px;padding:8px 11px}
+  #letterWrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(3,4,12,.6);
+    backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);opacity:0;pointer-events:none;transition:opacity .5s;padding:20px}
+  #letterWrap.open{opacity:1;pointer-events:auto}
+  #letter{position:relative;max-width:440px;width:100%;max-height:82vh;overflow:auto;box-sizing:border-box;
+    background:#fdf6e6 repeating-linear-gradient(#fdf6e6 0 31px,#e9dcc0 31px 32px);color:#3b2a22;border-radius:6px;
+    padding:34px 30px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6);
+    transform:scale(.7) rotate(-4deg);transition:transform .6s cubic-bezier(.2,1.4,.4,1);
+    font:21px/32px "Bradley Hand","Segoe Print","Comic Sans MS",cursive}
+  #letterWrap.open #letter{transform:scale(1) rotate(-1deg)}
+  #letter .seal{position:absolute;top:-18px;left:50%;transform:translateX(-50%);width:40px;height:40px;border-radius:50%;
+    background:radial-gradient(circle at 35% 35%,#e5484d,#9b1c22);color:#ffd9d9;display:flex;align-items:center;justify-content:center;
+    font-size:19px;box-shadow:0 3px 8px rgba(0,0,0,.4)}
+  #letter h2{font:inherit;font-weight:700;margin:0 0 4px}
+  #letter p{margin:0}
+  #lfrom{text-align:right;margin-top:6px!important}
+  #letter .btns{display:flex;gap:10px;justify-content:center;margin-top:18px}
+  #letter button{font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:none;border-radius:999px;padding:9px 18px;cursor:pointer;
+    background:#3b2a22;color:#fdf6e6}
+  #letter button.alt{background:transparent;color:#3b2a22;border:1px solid #3b2a22}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint"></div>
+
+<button id="mute" class="btn" aria-label="Sound on or off">🔊</button>
+<div id="letterWrap">
+  <div id="letter">
+    <div class="seal">♥</div>
+    <h2 id="lto"></h2>
+    <div id="lbody"></div>
+    <p id="lfrom"></p>
+    <div class="btns"><button id="closeL">Close</button></div>
+  </div>
+</div>
+<script>
+/* ============================================================
+   EDIT YOUR LETTER HERE
+   ============================================================ */
+const LETTER = {
+  to: "Dear Thea Ayezza Roanne Roble,",
+  body: [
+    "Mao rani akong mahatag na gift for now, it's not much pero this is my first time mo hatag ug gift to a girl, bisag digital ra na flower pero this is also my first time mo hatag ug flower to a girl.",
+    "You're special to me that's why you have my first gift and you have my first flower. Our story is like a roller coaster ride, we've been on and off and yet here we are, we are still together. Thank you for being there for me and thank you being part of my life. Ang oa ko na so much😛",
+    "Happy New Year Baby😘! ✨"
+  ],
+  from: "— Rexther Pogi"
+};
+const HELLO = "Hi! 👋";
+const GIVE_SAY = "Here oh, mao rani akong gift hehehe😘";
+const SKY_TEXT = "Happy New Year";
+/* ============================================================ */
+{
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const fxc = document.createElement('canvas'), fx = fxc.getContext('2d');
+const hintEl = document.getElementById('hint');
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const hash = (a, b, c) => { const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return h - Math.floor(h); };
+function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+function rr(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+function ell(c, x, y, rx, ry, rot = 0) { c.beginPath(); c.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot, 0, Math.PI * 2); }
+function heartPath(c, x, y, s) {
+  c.beginPath(); c.moveTo(x, y + s * .35);
+  c.bezierCurveTo(x - s * 1.1, y - s * .35, x - s * .45, y - s * 1.05, x, y - s * .45);
+  c.bezierCurveTo(x + s * .45, y - s * 1.05, x + s * 1.1, y - s * .35, x, y + s * .35);
+}
+// tileable value noise (period 256)
+const NP = new Float32Array(65536); for (let i = 0; i < NP.length; i++) NP[i] = Math.random();
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const g = (a, b) => NP[(a & 255) + ((b & 255) << 8)];
+  return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), v);
+}
+function vnoiseP(x, y, px) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const g = (a, b) => NP[(((a % px) + px) % px) + ((b & 255) << 8)];
+  return lerp(lerp(g(xi, yi), g(xi + 1, yi), u), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), u), v);
+}
+function fbmP(x, y, px, oct = 5) { let s = 0, a = .5, n = 0; for (let o = 0; o < oct; o++) { s += a * vnoiseP(x, y, px); n += a; x *= 2; y *= 2; px *= 2; a *= .5; } return s / n; }
+function fbm(x, y, oct = 5) { let s = 0, a = .5, n = 0; for (let o = 0; o < oct; o++) { s += a * vnoise(x, y); n += a; x *= 2; y *= 2; a *= .5; } return s / n; }
+const SHELL = ['#ff3048', '#ffb02e', '#3aa8ff', '#a35cff', '#4dff8e', '#ff6a1f', '#ffe066', '#ff4fb4', '#6fe4ff', '#f4f6ff'];
+
+/* ================= the character (Canva poses of you) ================= */
+// size and anchor data measured from the cut-out images: w,h = pixels, fx/fy = point between the feet, k = size correction
+const POSES = {
+  wave:  { src: 'img/wave.webp',  w: 286, h: 721, fx: 161, fy: 716, k: 1 },
+  stand: { src: 'img/stand.webp', w: 246, h: 709, fx: 121, fy: 704, k: 1 },
+  kneel: { src: 'img/kneel.webp', w: 487, h: 670, fx: 348, fy: 665, k: .85, flame: [14, 222] },
+  offer: { src: 'img/offer.webp', w: 280, h: 716, fx: 134, fy: 711, k: 1, rose: [58, 175], letter: [195, 260] }
+};
+let posesLoaded = 0;
+const tint = mk(600, 800), tg = tint.getContext('2d');
+function gradeForNight(img) {
+  const c = mk(img.naturalWidth, img.naturalHeight), g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = '#aab2da'; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  const gr = g.createLinearGradient(0, 0, c.width, 0);
+  gr.addColorStop(0, 'rgba(200,210,255,.10)'); gr.addColorStop(.45, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,25,.18)');
+  g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+for (const [name, p] of Object.entries(POSES)) {
+  const img = new Image();
+  img.onload = () => { p.night = gradeForNight(img); posesLoaded++; if (posesLoaded === Object.keys(POSES).length) begin(); };
+  img.src = p.src;
+}
+
+
+/* ================= sound (synthesised) ================= */
+let AC = null, master = null, noiseBuf = null, muted = false, lastCrackle = 0;
+function audioInit() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = muted ? 0 : .8; master.connect(AC.destination);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  } catch (e) { AC = null; }
+}
+function noise(type, freq, gain, dur, attack = .005, delay = 0) {
+  if (!AC) return;
+  const t0 = AC.currentTime + delay, s = AC.createBufferSource(); s.buffer = noiseBuf;
+  const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t0, Math.random()); s.stop(t0 + dur + .05);
+}
+function tone(f0, f1, gain, dur, type = 'sine', delay = 0) {
+  if (!AC) return; const t0 = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + .05);
+}
+const sfx = {
+  hi() { tone(520, 760, .05, .16, 'triangle'); tone(760, 620, .04, .22, 'triangle', .16); },
+  give() { tone(660, 880, .04, .18, 'triangle'); tone(880, 990, .035, .2, 'triangle', .17); tone(1320, 1320, .02, .6, 'sine', .34); },
+  click() { noise('highpass', 3000, .3, .05); noise('bandpass', 1800, .15, .25, .01, .08); },
+  fizz(d) { noise('bandpass', 4200, .1, d, .15); },
+  launch(dur = 1.2) { noise('bandpass', 1400, .1, .5, .01); tone(rnd(500, 700), rnd(1300, 1800), .014, dur); noise('highpass', 3000, .025, dur * .8, .05); },
+  boom(big = 1, delay = .35) { noise('lowpass', 800, .9 * big, 1.9 * big, .004, delay); noise('lowpass', 120, 1 * big, 1.5, .004, delay); noise('bandpass', 300, .3 * big, 2.5, .2, delay + .2); },
+  crackle(delay = 0) { for (let i = 0; i < 10; i++) noise('highpass', 3500, .08, .05, .002, delay + Math.random() * .8); },
+  waves() { if (!AC) return; noise('lowpass', 500, .05, 5, 1.8); }
+};
+document.getElementById('mute').onclick = e => {
+  e.stopPropagation(); audioInit(); muted = !muted; if (master) master.gain.value = muted ? 0 : .8;
+  e.currentTarget.textContent = muted ? '🔇' : '🔊';
+};
+
+
+/* ================= fireworks ================= */
+let particles = [], rockets = [], smoke = [], floaters = [], skyGlow = 0, glowCol = '#ffffff', lastBurstX = 0;
+const sprites = {};
+function sprite(col) {
+  if (sprites[col]) return sprites[col];
+  const c = mk(64, 64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.08, hexA(col, 1)); gr.addColorStop(.22, hexA(col, .35)); gr.addColorStop(.55, hexA(col, .06)); gr.addColorStop(1, hexA(col, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return sprites[col] = c;
+}
+const smokeSpr = {};
+function smokeSprite(col) {
+  if (smokeSpr[col]) return smokeSpr[col];
+  const c = mk(64, 64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, hexA(col, 1)); gr.addColorStop(1, hexA(col, 0)); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return smokeSpr[col] = c;
+}
+// build every glow image up front, so the first burst of a colour does not stall
+['#fff6e6', '#ff8a3c', '#fff1d6', '#ffcb63', '#f2f5ff', '#ffb347', '#ffc46b', '#ff9d2e', '#ffbf55', '#ffd27a', '#ffad3b', '#ff4d8d', '#ff6b81', '#ff8fb1',
+  '#ffffff', '#ffcf8a', '#ffa850', '#fff1d0', '#ffe6b0', '#fff2c0', '#ff9f43', '#ffd166', '#ffe29a', '#fff3c4', '#ffc24a', ...SHELL].forEach(c => sprite(c));
+smokeSprite('#8c8ca5'); SHELL.forEach(c => smokeSprite(c)); smokeSprite('#ffffff'); smokeSprite('#ffd166');
+const U = () => Math.min(W, H);
+function spawn(o) {
+  if (particles.length > BUDGET) return;
+  particles.push(Object.assign({ vx: 0, vy: 0, age: 0, life: 1, size: 1.2, drag: 1.7, g: U() * .3, col: '#ffffff', a: 1, layer: 'far', tw: rnd(.75, 1) }, o));
+}
+function launch(sx, sy, tx, ty, type, sc = 1, onBurst, near = false) {
+  const dur = type === 'text' ? TEXT_RISE : rnd(1.2, 1.7);
+  rockets.push({ sx, sy, tx, ty, x: sx, y: sy, t: 0, dur, type, sc, col: pick(SHELL), onBurst, near });
+  sfx.launch(dur);
+}
+function sphere() { const z = rnd(-1, 1), th = rnd(0, Math.PI * 2), r = Math.sqrt(1 - z * z); return [r * Math.cos(th), r * Math.sin(th)]; }
+function explode(x, y, type, col, sc = 1) {
+  const S = U() * .45 * sc, g = U() * .26 * sc, sz = 1.05 * sc, col2 = pick(SHELL), N = L.portrait ? .8 : 1;
+  lastBurstX = x; skyGlow = Math.min(1.3, skyGlow + .8 * Math.min(1, sc)); glowCol = col;
+  sfx.boom(clamp(sc, .35, 1.2), .3 + (1 - sc) * .5 + .25);
+  for (let i = 0; i < 4; i++) smoke.push({ x: x + rnd(-1, 1) * S * .35, y: y + rnd(-1, 1) * S * .3, r: S * rnd(.2, .45), age: 0, life: rnd(8, 12), vx: U() * rnd(.008, .025), vy: -U() * .004 });
+  spawn({ x, y, life: .12, size: sz * 12, col: '#fff1d6', drag: 0, g: 0, flash: true });
+  if (type === 'peony' || type === 'chrys' || type === 'crackle' || type === 'strobe' || type === 'brocade') {
+    const n = Math.round((type === 'brocade' ? 140 : 190) * N);
+    const c1 = type === 'crackle' ? '#ffcb63' : type === 'strobe' ? '#f2f5ff' : type === 'brocade' ? '#ffb347' : col;
+    for (let i = 0; i < n; i++) {
+      const [dx, dy] = sphere(), sp = S * rnd(.92, 1.04);
+      spawn({ x, y, vx: dx * sp, vy: dy * sp, life: type === 'brocade' ? rnd(3.2, 4.2) : rnd(1.7, 2.5), size: sz, g: type === 'brocade' ? g * 1.2 : g,
+        drag: type === 'brocade' ? 1.4 : 1.7, col: c1, col2: type === 'chrys' ? col2 : null,
+        trail: type === 'chrys' ? .3 : type === 'brocade' ? .55 : 0, trailCol: type === 'brocade' ? '#ff9d2e' : '#ffc46b',
+        flick: type === 'strobe', crackle: type === 'crackle' });
+    }
+    if (type === 'peony') for (let i = 0; i < 45 * N; i++) { const [dx, dy] = sphere(), sp = S * .38; spawn({ x, y, vx: dx * sp, vy: dy * sp, life: 1.4, size: sz, g, col: col2 }); }
+  } else if (type === 'willow') {
+    for (let i = 0; i < 150 * N; i++) {
+      const [dx, dy] = sphere(), sp = S * rnd(.58, .76);
+      spawn({ x, y, vx: dx * sp, vy: dy * sp, life: rnd(3.6, 4.8), size: sz * .85, g: g * 1.2, drag: 1.2, col: pick(['#ffbf55', '#ffd27a', '#ffad3b']), trail: .5, trailCol: '#ff9d2e', trailLen: .12 });
+    }
+  } else if (type === 'ring') {
+    const n = 110, ratio = rnd(.3, .9), rot = rnd(0, Math.PI);
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, sp = S * .85, vx0 = Math.cos(a) * sp, vy0 = Math.sin(a) * sp * ratio;
+      spawn({ x, y, vx: vx0 * Math.cos(rot) - vy0 * Math.sin(rot), vy: vx0 * Math.sin(rot) + vy0 * Math.cos(rot), life: rnd(1.7, 2.1), size: sz * 1.1, g, col });
+    }
+    for (let i = 0; i < 50; i++) { const [dx, dy] = sphere(), sp = S * .3; spawn({ x, y, vx: dx * sp, vy: dy * sp, life: 1.5, size: sz, g, col: col2 }); }
+  } else if (type === 'palm') {
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i - 4.5) * .36 + rnd(-.1, .1), sp = S * rnd(.85, 1);
+      spawn({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(2.4, 3), size: sz * 2, g: g * 1.3, drag: 1.3, col: '#ffd27a', trail: .95, trailCol: '#ffb347' });
+    }
+  } else if (type === 'heart') {
+    const c = pick(['#ff4d8d', '#ff6b81', '#ff8fb1']);
+    for (let i = 0; i < 120; i++) {
+      const t = i / 120 * Math.PI * 2, hx = 16 * Math.pow(Math.sin(t), 3), hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      spawn({ x, y, vx: hx / 16 * S * .85, vy: hy / 16 * S * .85, life: rnd(1.8, 2.2), size: sz * 1.1, g: g * .3, drag: 2.1, col: i % 4 ? c : '#ffffff' });
+    }
+  }
+}
+function updateFx(dt) {
+  const n0 = particles.length, room = particles.length < BUDGET * .65; let j = 0;
+  for (let i = 0; i < n0; i++) {
+    const p = particles[i]; p.age += dt;
+    if (p.age > p.life) continue;
+    particles[j++] = p;
+    if (p.target) {
+      const q = clamp((p.age - p.delay) / (p.dur || 1.2)), e = p.ease === 'io' ? q * q * (3 - 2 * q) : easeOut(q), arc = Math.sin(Math.PI * q) * p.R;
+      p.x = lerp(p.sx, p.tx, e) + p.nx * arc; p.y = lerp(p.sy, p.ty, e) + p.ny * arc; continue;
+    }
+    const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.trail && room && Math.random() < p.trail * .55 * Q) spawn({ trailLen: .2, x: p.x, y: p.y, vx: rnd(-6, 6), vy: rnd(0, 12), life: rnd(.45, 1.1), size: p.size * .62, g: p.g * .45, drag: 2.5, col: p.trailCol || '#ffc46b', layer: p.layer });
+    if (p.crackle && p.age > p.life * .5 && Math.random() < dt * 2.4) {
+      p.age = p.life; for (let k = 0; k < 4; k++) spawn({ x: p.x, y: p.y, vx: rnd(-50, 50), vy: rnd(-50, 50), life: rnd(.06, .18), size: p.size * 1.4, drag: 3, g: 0, col: '#ffffff' });
+      if (T - lastCrackle > .25) { lastCrackle = T; sfx.crackle(.35); }
+    }
+  }
+  for (let i = n0; i < particles.length; i++) particles[j++] = particles[i];
+  particles.length = j;
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i]; r.t += dt; const q = clamp(r.t / r.dur), e = 1 - (1 - q) * (1 - q);
+    r.x = lerp(r.sx, r.tx, q) + Math.sin(r.t * 15) * .8; r.y = lerp(r.sy, r.ty, e);
+    const layer = r.near && r.y > L.horizon ? 'near' : 'far';
+    for (let k = 0; k < 2; k++) spawn({ x: r.x + rnd(-.6, .6), y: r.y, vx: rnd(-14, 14) * r.sc, vy: rnd(15, 60) * r.sc, life: rnd(.3, .8), size: .75 * r.sc, drag: 3, g: U() * .18, col: pick(['#ffcf8a', '#ffa850', '#fff1d0']), layer });
+    if (q >= 1) { rockets.splice(i, 1); if (r.onBurst) r.onBurst(r.x, r.y); else explode(r.x, r.y, r.type, r.col, r.sc); }
+  }
+  smoke = smoke.filter(s => (s.age += dt) < s.life);
+  if (smoke.length > 60) smoke.splice(0, smoke.length - 60);
+  for (const s of smoke) { s.x += s.vx * dt; s.y += s.vy * dt; s.r += U() * .01 * dt; }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i]; f.age += dt; if (f.age > f.life) { floaters.splice(i, 1); continue; }
+    f.x += (f.vx + Math.sin(f.age * 3 + f.ph) * 10 * f.s) * dt; f.y += f.vy * dt;
+  }
+  skyGlow *= Math.exp(-2.4 * dt);
+}
+const streakBins = new Map();
+function drawSparks(c, layer) {
+  c.globalCompositeOperation = 'lighter';
+  for (const b of streakBins.values()) b.n = 0;
+  for (const p of particles) {
+    if (p.layer !== layer) continue;
+    const f = p.age / p.life;
+    let a, col = p.col, r = p.size * 3;
+    if (p.flash) { a = (1 - f) * .6; r = p.size * (1 + f * 1.5); }
+    else if (p.target) a = p.a * (.75 + .25 * Math.sin(p.age * 7 + p.ph));
+    else {
+      a = (f < .05 ? 1 : Math.pow(1 - f, 1.3)) * (p.tw + (1 - p.tw) * Math.random());
+      if (f < .05) col = '#fff6e6'; else if (p.col2 && f > .45) col = p.col2; else if (f > .78 && !p.trailCol) col = '#ff8a3c';
+      if (p.flick) a *= Math.sin(p.age * 38 + p.x) > .25 ? 1.2 : .05;
+      if (f > .75) r *= 1 - (f - .75) * 2.4;
+    }
+    if (a <= .01 || r <= 0) continue;
+    if (!p.flash && !p.target) {
+      const k = p.trailLen || .05, sp2 = p.vx * p.vx + p.vy * p.vy;
+      if (sp2 > 400) {
+        // same colour, similar brightness and width share one path: a few strokes per frame instead of thousands
+        const key = col + (Math.min(3, a * 4) | 0) + '_' + Math.round(p.size * 4);
+        let b = streakBins.get(key); if (!b) streakBins.set(key, b = { col, a: (Math.min(3, a * 4) | 0) / 4 + .125, w: Math.round(p.size * 4) / 4 * 1.15, pts: [], n: 0 });
+        b.pts[b.n++] = p.x - p.vx * k; b.pts[b.n++] = p.y - p.vy * k; b.pts[b.n++] = p.x; b.pts[b.n++] = p.y;
+      }
+    }
+    c.globalAlpha = Math.min(1, a); c.drawImage(sprite(col), p.x - r, p.y - r, r * 2, r * 2);
+  }
+  c.lineCap = 'round';
+  for (const b of streakBins.values()) {
+    if (!b.n) continue;
+    c.globalAlpha = b.a * .55; c.strokeStyle = b.col; c.lineWidth = b.w; c.beginPath();
+    for (let i = 0; i < b.n; i += 4) { c.moveTo(b.pts[i], b.pts[i + 1]); c.lineTo(b.pts[i + 2], b.pts[i + 3]); }
+    c.stroke();
+  }
+  for (const r of rockets) {
+    const lay = r.near && r.y > L.horizon ? 'near' : 'far'; if (lay !== layer) continue;
+    c.globalAlpha = 1; const s = 4 * r.sc; c.drawImage(sprite('#ffe6b0'), r.x - s, r.y - s, s * 2, s * 2);
+  }
+  c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+}
+function drawSmoke() {
+  for (const s of smoke) {
+    const a = Math.sin(Math.PI * clamp(s.age / s.life)) * .03;
+    ctx.globalAlpha = a; ctx.drawImage(smokeSprite('#8c8ca5'), s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+    if (skyGlow > .05) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, Math.min(1, skyGlow) * a * 4) * .3;
+      ctx.drawImage(smokeSprite(glowCol), s.x - s.r, s.y - s.r, s.r * 2, s.r * 2); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalAlpha = 1;
+  }
+}
+function renderFxLayer(dt) {
+  fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, fxc.width, fxc.height);
+  if (!particles.length && !rockets.length) return;
+  camT(fx, FDPR); drawSparks(fx, 'far');
+}
+function drawFxWithBloom() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(fxc, 0, 0, cv.width, cv.height);
+  if (particles.length) {
+    const a = bloomA.getContext('2d'), b = bloomB.getContext('2d');
+    a.clearRect(0, 0, bloomA.width, bloomA.height); a.drawImage(fxc, 0, 0, bloomA.width, bloomA.height);
+    b.clearRect(0, 0, bloomB.width, bloomB.height); b.drawImage(bloomA, 0, 0, bloomB.width, bloomB.height);
+    ctx.globalAlpha = .55; ctx.drawImage(bloomA, 0, 0, cv.width, cv.height);
+    ctx.globalAlpha = .7; ctx.drawImage(bloomB, 0, 0, cv.width, cv.height);
+    ctx.globalAlpha = 1;
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+
+/* ================= layout ================= */
+let FDPR = 1, Q = 1, BUDGET = 3200, slowT = 0, dtAvg = .016;
+let W, H, DPR, L = {}, vignC, bloomA, bloomB;
+function setFxRes() {
+  FDPR = Math.min(DPR, Q < 1 ? 1 : 1.25);
+  fxc.width = Math.round(W * FDPR); fxc.height = Math.round(H * FDPR);
+  bloomA = mk(fxc.width / 4, fxc.height / 4); bloomB = mk(fxc.width / 12, fxc.height / 12);
+}
+const CLOCK_FONT = s => `italic 700 ${s}px Georgia, "Times New Roman", serif`;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  setFxRes();
+  const P = H > W; L.portrait = P;
+  L.ground = H * .9;
+  L.Hc = Math.min(H * (P ? .28 : .33), W * (P ? .55 : .24));
+  L.u = L.Hc / 100;
+  // the clock: fixed-width cells so the digits don't jiggle as they change
+  const m = mk(1, 1).getContext('2d'); let fs = Math.min(H * (P ? .1 : .17), 150);
+  m.font = CLOCK_FONT(fs); let dw = 0; for (let d = 0; d < 10; d++) dw = Math.max(dw, m.measureText(String(d)).width);
+  let cw = m.measureText(':').width * 1.1, total = dw * 6 + cw * 2;
+  if (total > W * .86) { const k = W * .86 / total; fs *= k; dw *= k; cw *= k; total *= k; }
+  L.clock = { x: W / 2, y: H * (P ? .3 : .3), fs, dw, cw, total };
+  // the string hangs from the bottom of the clock; its loose end sits where the kneeling lighter flame is
+  const sc = L.Hc / 709, kn = POSES.kneel;
+  L.S = [W / 2, L.clock.y + fs * .52];
+  L.E = [W / 2 + (P ? .05 : .09) * W, L.ground - (kn.fy - kn.flame[1]) * sc * kn.k];
+  L.kneelX = L.E[0] + (kn.fx - kn.flame[0]) * sc * kn.k;    // where little me kneels so the flame touches the string
+  L.watchX = Math.min(W - .3 * L.Hc, L.kneelX + .4 * L.Hc);  // where he steps back to watch
+  buildFuse(0);
+}
+function buildVignette() {
+  vignC = mk(cv.width, cv.height); const g = vignC.getContext('2d');
+  const gr = g.createRadialGradient(cv.width / 2, cv.height * .45, Math.min(cv.width, cv.height) * .3, cv.width / 2, cv.height * .45, Math.hypot(cv.width, cv.height) * .62);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.6)'); g.fillStyle = gr; g.fillRect(0, 0, cv.width, cv.height);
+}
+
+/* ================= camera (only moves for the close-up at the end) ================= */
+const cam = { z: 1, fx: 0, fy: 0 };
+function camT(c, d = DPR) { c.setTransform(d * cam.z, 0, 0, d * cam.z, d * (W / 2 - cam.fx * cam.z), d * (H / 2 - cam.fy * cam.z)); }
+const toWorld = (sx, sy) => [(sx - W / 2) / cam.z + cam.fx, (sy - H / 2) / cam.z + cam.fy];
+function camTarget() {
+  if (scene === 'offer' || scene === 'end') {
+    const Hc = L.Hc, fy = L.ground - .58 * Hc;
+    return [Math.max(1, Math.min(H * .66 / (1.1 * Hc), W * .7 / (.65 * Hc))), me.x, fy];
+  }
+  return [1, W / 2, H / 2];
+}
+function updateCam(dt, snap) {
+  const [z, x, y] = camTarget(), k = snap ? 1 : 1 - Math.exp(-dt * 1.5);
+  cam.z += (z - cam.z) * k; cam.fx += (x - cam.fx) * k; cam.fy += (y - cam.fy) * k;
+  const hw = W / 2 / cam.z, hh = H / 2 / cam.z;
+  cam.fx = clamp(cam.fx, hw, W - hw); cam.fy = clamp(cam.fy, hh, H - hh);
+}
+
+/* ================= New Year time =================
+   Opened in December: counts down to midnight on the viewer's own clock.
+   Any other time (or "Watch again"): a short countdown, so the whole moment still plays.
+   Preview: add #test=60 to the address and reload (midnight in 60 s). */
+const FUSE_TIME = 12;                                     // seconds the string burns before the clock blows up
+const testM = location.hash.match(/test=(\d+)/);
+let NY = 0;
+function setTarget(short) {
+  const now = new Date();
+  if (!short && testM) NY = Date.now() + +testM[1] * 1000;
+  else if (!short && now.getMonth() === 11) NY = new Date(now.getFullYear() + 1, 0, 1).getTime();
+  else NY = Date.now() + (arriveLead() + 4) * 1000;
+}
+const toMidnight = () => (NY - Date.now()) / 1000;
+const enterTime = () => (W + .3 * L.Hc - L.kneelX) / (.55 * L.Hc);
+const arriveLead = () => enterTime() + 1.3 + FUSE_TIME;   // walk in + light the string + burn time
+
+/* ================= the string (fuse) ================= */
+let FUSE = [], FLEN = [], fuseLit = false, igniteLeft = 1, fuseProg = 0, boomed = false;
+function buildFuse(t) {
+  const [sx, sy] = L.S, [ex, ey] = L.E, sway = Math.sin(t * 1.1) * W * .006 * (fuseLit ? .3 : 1);
+  const c1 = [sx + sway, lerp(sy, ey, .75)], c2 = [lerp(sx, ex, .45) + sway * .6, ey + (ey - sy) * .04];
+  FUSE = []; FLEN = [0];
+  for (let i = 0; i <= 90; i++) {
+    const u = i / 90, a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u * u, d = u ** 3;
+    FUSE.push([a * sx + b * c1[0] + c * c2[0] + d * ex, a * sy + b * c1[1] + c * c2[1] + d * ey]);
+    if (i) FLEN.push(FLEN[i - 1] + Math.hypot(FUSE[i][0] - FUSE[i - 1][0], FUSE[i][1] - FUSE[i - 1][1]));
+  }
+}
+function fuseAt(len) {                                    // point at a distance along the string, measured from the clock
+  for (let i = 1; i < FUSE.length; i++) if (FLEN[i] >= len) {
+    const f = (len - FLEN[i - 1]) / Math.max(1e-6, FLEN[i] - FLEN[i - 1]);
+    return [lerp(FUSE[i - 1][0], FUSE[i][0], f), lerp(FUSE[i - 1][1], FUSE[i][1], f), i];
+  }
+  return [...FUSE[FUSE.length - 1], FUSE.length - 1];
+}
+function drawFuse(t) {
+  if (boomed || scene === 'start') return;
+  const total = FLEN[FLEN.length - 1], keep = total * (1 - fuseProg), [bx, by, bi] = fuseAt(keep), w = Math.max(2, L.Hc * .011);
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const path = () => { ctx.beginPath(); ctx.moveTo(FUSE[0][0], FUSE[0][1]); for (let i = 1; i < bi; i++) ctx.lineTo(FUSE[i][0], FUSE[i][1]); ctx.lineTo(bx, by); };
+  path(); ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = w * 1.5; ctx.stroke();
+  path(); ctx.strokeStyle = '#c8a86e'; ctx.lineWidth = w; ctx.stroke();
+  path(); ctx.strokeStyle = 'rgba(90,60,30,.8)'; ctx.lineWidth = w * .5; ctx.setLineDash([w * 1.1, w * 1.3]); ctx.stroke(); ctx.setLineDash([]);
+  if (fuseProg > 0) {                                     // short charred bit behind the spark
+    const [cx_, cy_] = fuseAt(Math.min(total, keep + total * .03));
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(cx_, cy_); ctx.strokeStyle = 'rgba(40,30,25,.8)'; ctx.lineWidth = w * .8; ctx.stroke();
+  }
+  // brass cap where the string meets the clock
+  const [sx, sy] = L.S, r = w * 2.2, g = ctx.createLinearGradient(sx - r, 0, sx + r, 0);
+  g.addColorStop(0, '#8a6a2e'); g.addColorStop(.45, '#f2d48a'); g.addColorStop(1, '#7a5a22');
+  ctx.fillStyle = g; rr(ctx, sx - r, sy - r * 1.2, r * 2, r * 1.6, r * .4); ctx.fill();
+  if (fuseLit && fuseProg < 1) {                          // the burning spark
+    ctx.globalCompositeOperation = 'lighter';
+    const s = L.Hc * (.05 + Math.random() * .02); ctx.drawImage(sprite('#ffd27a'), bx - s, by - s, s * 2, s * 2);
+  }
+  ctx.restore();
+  if (fuseLit && fuseProg < 1) for (let i = 0; i < 3; i++)
+    spawn({ x: bx, y: by, vx: rnd(-.6, .6) * L.Hc, vy: rnd(-.9, -.1) * L.Hc, life: rnd(.15, .4), size: .6, drag: 2, g: U() * .4, col: pick(['#ffd27a', '#fff2c0', '#ff9f43']) });
+}
+
+/* ================= the countdown clock ================= */
+let shake = 0, flash = 0, lastTick = 0;
+function clockParts(left) {
+  const sec = Math.max(0, Math.ceil(left)), d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return { days: d, str: pad(h) + ':' + pad(m) + ':' + pad(x) };
+}
+function drawClockText(c, str, x, y) {                    // each character centred in its own cell
+  const K = L.clock; let px = x - K.total / 2;
+  for (const ch of str) { const cw = ch === ':' ? K.cw : K.dw; c.fillText(ch, px + cw / 2, ch === ':' ? y - K.fs * .05 : y); px += cw; }
+}
+function drawClock(t) {
+  if (boomed || scene === 'start') return;
+  const K = L.clock, left = toMidnight(), { days, str } = clockParts(left);
+  const urg = clamp(1 - left / 10);                       // 0 → 1 over the last ten seconds
+  const jx = urg * K.fs * .025 * Math.sin(t * 61), jy = urg * K.fs * .02 * Math.sin(t * 47 + 1);
+  const pulse = left < 10 ? 1 + .05 * Math.pow(1 - (Math.ceil(left) - left), 6) : 1;
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // label
+  ctx.font = `600 ${Math.round(K.fs * .2 + 6)}px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`;
+  ctx.fillStyle = 'rgba(255,233,194,.85)'; ctx.shadowColor = 'rgba(255,190,90,.6)'; ctx.shadowBlur = 12;
+  ctx.fillText(days ? `New Year in ${days} day${days > 1 ? 's' : ''} and` : 'New Year in', K.x, K.y - K.fs * .78);
+  // digits: warm glow that grows hotter as midnight nears
+  ctx.translate(K.x + jx, K.y + jy); ctx.scale(pulse, pulse);
+  ctx.font = CLOCK_FONT(Math.round(K.fs));
+  ctx.shadowColor = `rgba(255,${Math.round(190 - urg * 90)},${Math.round(90 - urg * 60)},.9)`; ctx.shadowBlur = 20 + urg * 25;
+  ctx.fillStyle = urg > 0 ? `rgb(255,${Math.round(242 - urg * 40)},${Math.round(210 - urg * 90)})` : '#fff2d2';
+  drawClockText(ctx, str, 0, 0);
+  ctx.restore();
+}
+
+/* ================= midnight: the clock blows up ================= */
+let morphs = [], textInfo = null, glowBg = 0;
+function boom() {
+  boomed = true; flash = 1; shake = 1; skyGlow = 1.3; glowCol = '#ffd27a';
+  sfx.boom(1.4, 0); sfx.crackle(.25); sfx.crackle(.9);
+  const K = L.clock, cx = K.x, cy = K.y;
+  // every lit pixel of "00:00:00" becomes a spark that flies outward
+  const oc = mk(Math.ceil(W), Math.ceil(K.fs * 1.6)), o = oc.getContext('2d'), top = cy - K.fs * .8;
+  o.font = CLOCK_FONT(Math.round(K.fs)); o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#fff';
+  drawClockText(o, '00:00:00', cx, cy - top);
+  const d = o.getImageData(0, 0, oc.width, oc.height).data, step = Math.max(2, Math.round(K.fs / 22));
+  morphs = []; const C = ['#ffd166', '#ffe29a', '#fff3c4', '#ffc24a', '#ffffff', '#ff9f6b'];
+  for (let y = 0; y < oc.height; y += step) for (let x = 0; x < oc.width; x += step) if (d[(y * oc.width + x) * 4 + 3] > 140) {
+    const px = x, py = y + top, dx = px - cx, dy = py - cy, a = rnd(0, Math.PI * 2), sp = U() * rnd(.05, .35);
+    const p = { x: px, y: py, vx: dx * rnd(1.4, 2.4) + Math.cos(a) * sp, vy: dy * rnd(1.4, 2.4) + Math.sin(a) * sp - U() * .1, life: 9, size: 1.1, drag: 1.9, g: U() * .05, col: pick(C) };
+    const n0 = particles.length; spawn(p); if (particles.length > n0) morphs.push(particles[particles.length - 1]);
+  }
+  // and three real firework bursts from the clock
+  explode(cx, cy, 'peony', '#ffd166', 1.25);
+  setTimeout(() => boomed && explode(cx - K.total * .32, cy + rnd(-1, 1) * K.fs * .2, 'chrys', pick(SHELL), .85), 160);
+  setTimeout(() => boomed && explode(cx + K.total * .32, cy + rnd(-1, 1) * K.fs * .2, 'ring', pick(SHELL), .85), 320);
+  setTimeout(() => boomed && explode(cx, cy - K.fs * .3, 'heart', '#ff4d8d', .8), 700);
+  meGo('cheer'); setScene('boom');
+}
+// the sparks slowly drift back together and spell the words
+function formText() {
+  const K = L.clock, cy = K.y;
+  let fs = Math.min(W * .12, H * .1, 110), o = mk(1, 1).getContext('2d'); o.font = CLOCK_FONT(fs);
+  const mw = o.measureText(SKY_TEXT).width; if (mw > W * .9) fs *= W * .9 / mw;
+  const top = Math.max(0, Math.floor(cy - fs)), oc = mk(Math.ceil(W), Math.ceil(fs * 2)); o = oc.getContext('2d');
+  o.font = CLOCK_FONT(fs); o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#fff';
+  o.fillText(SKY_TEXT, W / 2, cy - top);
+  textInfo = { font: CLOCK_FONT(fs), x: W / 2, y: cy };
+  const d = o.getImageData(0, 0, oc.width, oc.height).data, step = Math.max(2, Math.round(fs / 18)); let pts = [];
+  for (let y = 0; y < oc.height; y += step) for (let x = 0; x < oc.width; x += step) if (d[(y * oc.width + x) * 4 + 3] > 140) pts.push([x, y + top]);
+  while (pts.length > 1900) pts = pts.filter((_, i) => i % 2 === 0);
+  const live = morphs.filter(p => p.age < p.life), C = ['#ffd166', '#ffe29a', '#fff3c4', '#ffc24a', '#ffffff'];
+  pts.sort(() => Math.random() - .5);
+  pts.forEach(([x, y], i) => {
+    const src = live.length ? live[i % live.length] : { x: W / 2 + rnd(-1, 1) * W * .3, y: cy + rnd(-1, 1) * H * .2 }, a = rnd(0, Math.PI * 2);
+    spawn({ x: src.x, y: src.y, sx: src.x, sy: src.y, tx: x, ty: y, target: true, delay: rnd(0, .8), dur: rnd(2.4, 3.4), ease: 'io', life: 1e9,
+      size: Math.max(.8, step * .3), R: rnd(.05, .18) * U(), nx: Math.cos(a), ny: Math.sin(a), ph: rnd(0, 7), col: src.col || pick(C) });
+  });
+  for (const p of live) p.life = p.age;                   // those sparks have become the words
+  morphs = []; setScene('text');
+}
+function drawText(alpha) {
+  if (!textInfo || alpha <= 0) return;
+  ctx.save(); ctx.font = textInfo.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,190,90,.9)'; ctx.shadowBlur = 24 * cam.z;
+  ctx.globalAlpha = alpha; ctx.fillStyle = '#fff2d2'; ctx.fillText(SKY_TEXT, textInfo.x, textInfo.y);
+  ctx.restore();
+}
+
+/* ================= little me ================= */
+const me = { state: 'away', st: 0, x: 0 };
+function meGo(s) { me.state = s; me.st = 0; }
+function resetMe() { Object.assign(me, { x: W + .3 * L.Hc, phase: 0, walk: 0, pose: 'stand', prev: null, fade: 1, bubble: 0, lighter: 0, clicked: false, say: GIVE_SAY, saidGive: false, gs: 1, gy: 0, grot: 0 }); meGo('away'); }
+function setPose(p) { if (me.pose === p) return; me.prev = me.pose; me.pose = p; me.fade = 0; }
+const charScale = () => L.Hc / 709;
+function walkTo(x, dt, speed = .55) {                     // returns true on arrival
+  const step = dt * speed * L.Hc;
+  if (Math.abs(x - me.x) <= step) { me.x = x; return true; }
+  me.x += Math.sign(x - me.x) * step; return false;
+}
+function updateMe(dt) {
+  me.st += dt; const st = me.st;
+  let walk = 0, bubble = 0, lighter = 0;
+  switch (me.state) {
+    case 'away':
+      me.x = W + .3 * L.Hc;
+      if (toMidnight() <= arriveLead()) meGo('enter');
+      break;
+    case 'enter':
+      setPose('stand'); walk = 1;
+      if (walkTo(L.kneelX, dt)) meGo('light');
+      break;
+    case 'light':
+      setPose('kneel'); lighter = st > .55 ? 1 : 0;
+      if (st > .55 && !me.clicked) { me.clicked = true; sfx.click(); }
+      if (st > 1.3 && !fuseLit) { fuseLit = true; igniteLeft = Math.max(.5, toMidnight()); sfx.fizz(igniteLeft); }
+      if (st > 2.0) meGo('back');
+      break;
+    case 'back':
+      setPose('stand'); walk = 1.2;
+      if (walkTo(L.watchX, dt, .7)) meGo('watch');
+      break;
+    case 'watch': setPose('stand'); break;
+    case 'cheer': setPose('stand'); break;                // happy little bounces, drawn in drawMe
+    case 'center':
+      setPose('stand'); walk = 1;
+      if (walkTo(W / 2, dt, .5)) { meGo('offer'); setScene('offer'); }
+      break;
+    case 'offer':
+      setPose(st < .35 ? 'stand' : 'offer');
+      if (st > 1.15) bubble = st < 9 ? 1 : 0;
+      if (st > 1.2 && !me.saidGive) {
+        me.saidGive = true; sfx.give();
+        const [rx, ry] = offerPoint('rose');
+        for (let i = 0; i < 6; i++) floaters.push({ x: rx + rnd(-.03, .03) * L.Hc, y: ry, vx: rnd(-.05, .05) * L.Hc, vy: -rnd(.07, .13) * L.Hc, age: 0, life: rnd(1.6, 2.4), s: L.Hc * rnd(.0022, .004), ph: rnd(0, 7), col: pick(['#ff5c8a', '#ff8fb1', '#ff3b6b']) });
+      }
+      break;
+  }
+  const k = 1 - Math.exp(-dt * 6);
+  me.walk += (walk - me.walk) * k; me.phase += dt * 10 * Math.max(walk, .001);
+  me.fade = Math.min(1, me.fade + dt / .28);
+  me.lighter = lighter; me.bubble += (bubble - me.bubble) * (1 - Math.exp(-dt * 10));
+  // giving motion: a small wind-up, then he reaches toward you (scale up), then a little "here" nudge now and then
+  let gs = 1, gy = 0, grot = 0;
+  if (me.state === 'offer') {
+    const back = smooth(.05, .35, st) * (1 - smooth(.35, .6, st)), reach = smooth(.35, .85, st);
+    const over = Math.sin(clamp((st - .6) / .5) * Math.PI) * .025;
+    const nudge = st > 2 ? Math.pow(Math.max(0, Math.sin((st - 2) * Math.PI / 2.6)), 8) * .018 : 0;
+    gs = 1 - back * .02 + reach * .05 + over + nudge;
+    gy = (reach * .012 + over * .4 + nudge * .5 - back * .006) * L.Hc;
+    grot = -back * .02 + (over + nudge) * .5 + Math.sin(T * 1.7) * .004 * reach;
+  }
+  me.gs = gs; me.gy = gy; me.grot = grot;
+}
+function poseCanvas(name, glow) {
+  const p = POSES[name]; if (!p.night) return null;
+  if (glow < .03) return p.night;
+  if (tint.width < p.w || tint.height < p.h) { tint.width = Math.max(tint.width, p.w); tint.height = Math.max(tint.height, p.h); }
+  tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, tint.width, tint.height); tg.drawImage(p.night, 0, 0);
+  tg.globalCompositeOperation = 'source-atop'; tg.fillStyle = hexA(glowCol, Math.min(.2, glow * .16)); tg.fillRect(0, 0, p.w, p.h);
+  return tint;
+}
+function drawPose(name, alpha, x, y, rot) {
+  const p = POSES[name], src = poseCanvas(name, skyGlow); if (!src || alpha <= 0) return;
+  const s = charScale() * p.k * (me.gs || 1);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = alpha;
+  ctx.drawImage(src, 0, 0, p.w, p.h, -p.fx * s, -p.fy * s, p.w * s, p.h * s);
+  ctx.restore();
+}
+function drawMe(t) {
+  if (me.state === 'away') return;
+  const x = me.x, Hc = L.Hc;
+  const hop = me.state === 'cheer' && me.st > .2 && me.st < 3.4 ? Math.abs(Math.sin((me.st - .2) * Math.PI * 1.8)) * .03 * Hc * (1 - (me.st - .2) / 3.2) : 0;
+  const bob = -Math.abs(Math.sin(me.phase)) * .018 * Hc * me.walk - hop;
+  const rot = Math.sin(me.phase) * .025 * me.walk + Math.sin(t * 1.3) * .004;
+  // soft pool of light and contact shadow on the (invisible) floor
+  const lg = ctx.createRadialGradient(x, L.ground, 0, x, L.ground, Hc * .5);
+  lg.addColorStop(0, 'rgba(255,220,170,.07)'); lg.addColorStop(1, 'rgba(255,220,170,0)');
+  ctx.save(); ctx.translate(0, L.ground); ctx.scale(1, .22); ctx.translate(0, -L.ground);
+  ctx.fillStyle = lg; ctx.fillRect(x - Hc * .5, L.ground - Hc * .5, Hc, Hc);
+  const sw = me.pose === 'kneel' ? .2 : .13, sg = ctx.createRadialGradient(x, L.ground, 0, x, L.ground, Hc * sw);
+  sg.addColorStop(0, 'rgba(0,0,0,.6)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sg; ctx.fillRect(x - Hc * sw, L.ground - Hc * sw, Hc * sw * 2, Hc * sw * 2); ctx.restore();
+  const gy = me.gy || 0, gr = rot + (me.grot || 0);
+  if (me.prev && me.fade < 1) drawPose(me.prev, 1 - me.fade, x, L.ground + bob + gy, gr);
+  drawPose(me.pose, me.prev ? me.fade : 1, x, L.ground + bob + gy, gr);
+  if (me.pose === 'kneel' && me.lighter) {
+    const p = POSES.kneel, s = charScale() * p.k, fxp = x + (p.flame[0] - p.fx) * s, fyp = L.ground + (p.flame[1] - p.fy) * s;
+    drawFlame(ctx, fxp, fyp - .006 * Hc, .011 * Hc, t);
+  }
+}
+function drawFlame(c, x, y, s, t) {
+  const fl = 1 + Math.sin(t * 31) * .08 + Math.sin(t * 17) * .06; s *= fl; const sway = Math.sin(t * 9) * s * .25;
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const gr = c.createRadialGradient(x, y - s, 0, x, y - s, s * 14); gr.addColorStop(0, 'rgba(255,170,70,.4)'); gr.addColorStop(1, 'rgba(255,120,40,0)');
+  c.fillStyle = gr; c.fillRect(x - s * 14, y - s * 15, s * 28, s * 28);
+  const drop = (k, col) => { c.beginPath(); c.moveTo(x + sway * k, y - s * 2.3 * k); c.bezierCurveTo(x + s * .95 * k, y - s * k, x + s * .8 * k, y + s * .5 * k, x, y + s * .5 * k);
+    c.bezierCurveTo(x - s * .8 * k, y + s * .5 * k, x - s * .95 * k, y - s * k, x + sway * k, y - s * 2.3 * k); c.fillStyle = col; c.fill(); };
+  drop(1, 'rgba(255,140,30,.85)'); drop(.68, 'rgba(255,220,100,.95)'); drop(.35, 'rgba(255,255,230,1)');
+  c.restore();
+}
+function drawBubble() {
+  if (me.bubble < .02) return;
+  const Hc = L.Hc, a = me.bubble, txt = me.say;
+  ctx.font = '700 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'; const w = ctx.measureText(txt).width + 16, h = 22;
+  const view = W / cam.z, sc0 = Math.min(Hc / 110, view * .8 / w), sc = sc0 * (.6 + .4 * a);
+  const [vx0] = toWorld(0, 0), [vx1] = toWorld(W, 0), half = w * sc0 / 2 + view * .03;
+  const x = clamp(me.x + .2 * Hc, vx0 + half, vx1 - half), y = L.ground - 1.13 * Hc;
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(255,250,240,.95)'; rr(ctx, -w / 2, -h / 2, w, h, 11); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-w / 2 + 8, h / 2 - 2); ctx.lineTo(-w / 2 + 1, h / 2 + 8); ctx.lineTo(-w / 2 + 16, h / 2 - 1); ctx.fill();
+  ctx.fillStyle = '#2a1d17'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 0, 1);
+  ctx.restore();
+}
+function offerPoint(key) { const p = POSES.offer, s = charScale() * p.k * (me.gs || 1); return [me.x + (p[key][0] - p.fx) * s, L.ground + (me.gy || 0) + (p[key][1] - p.fy) * s]; }
+
+/* ================= scene flow ================= */
+let scene = 'start', sceneT = 0, T = 0, last = 0, lastDt = .016;
+function setScene(s) { scene = s; sceneT = 0; }
+function hint(text) { hintEl.textContent = text; hintEl.classList.toggle('show', !!text); }
+function reset(short) {
+  particles = []; rockets = []; smoke = []; floaters = []; morphs = []; textInfo = null;
+  skyGlow = 0; fuseLit = false; fuseProg = 0; boomed = false; flash = 0; shake = 0;
+  setTarget(short); resetMe(); setScene('count');
+  document.getElementById('letterWrap').classList.remove('open');
+  hint(''); fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, fxc.width, fxc.height);
+  updateCam(0, true);
+}
+function update(dt) {
+  sceneT += dt;
+  // if the page slept past the moment (phone locked), give a short countdown again instead of skipping it
+  if (scene === 'count' && me.state === 'away' && toMidnight() < arriveLead() - 1.5) NY = Date.now() + (arriveLead() + 3) * 1000;
+  updateMe(dt);
+  if (!fuseLit) buildFuse(T);
+  if (scene === 'count') {
+    const left = toMidnight();
+    if (fuseLit) fuseProg = clamp(1 - left / igniteLeft);
+    if (left < 10.05 && left > 0 && Math.ceil(left) !== lastTick) { lastTick = Math.ceil(left); noise('highpass', 2500, .06, .04, .002); }
+    if (fuseLit && left <= 0) boom();
+  }
+  if (scene === 'boom' && sceneT > 1.8) formText();
+  if (scene === 'text' && sceneT > 6.5 && me.state === 'cheer') meGo('center');
+  if (scene === 'offer' && sceneT > 4.5) { setScene('end'); hint('Tap the letter 💌  ·  tap the rose 🌹'); }
+  flash *= Math.exp(-dt * 3.2); shake *= Math.exp(-dt * 4);
+  updateFx(dt);
+  updateCam(dt);
+}
+function draw() {
+  const t = T;
+  renderFxLayer(lastDt);
+  // plain night-dark background with a faint warm glow behind the clock
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#04050b'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const sx = shake * L.u * 2.2 * Math.sin(t * 73), sy = shake * L.u * 1.8 * Math.cos(t * 59);
+  camT(ctx); ctx.translate(sx, sy);
+  const K = L.clock, urg = scene === 'count' ? clamp(1 - toMidnight() / 10) : 0;
+  const bg = ctx.createRadialGradient(K.x, K.y, 0, K.x, K.y, Math.max(W, H) * .6);
+  bg.addColorStop(0, `rgba(255,170,90,${.06 + urg * .06 + Math.min(1, skyGlow) * .1})`); bg.addColorStop(1, 'rgba(255,170,90,0)');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  drawSmoke();
+  drawClock(t);
+  drawFuse(t);
+  drawMe(t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(sx * DPR, sy * DPR);
+  drawFxWithBloom();
+  camT(ctx);
+  for (const f of floaters) { ctx.globalAlpha = clamp(1 - f.age / f.life) * clamp(f.age * 4); ctx.fillStyle = f.col; heartPath(ctx, f.x, f.y, f.s * 6); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  drawBubble();
+  let ta = 0; if (scene === 'text') ta = clamp((sceneT - 3.6) / 1.4); if (scene === 'offer' || scene === 'end') ta = 1 - clamp(sceneT / 1.2);
+  for (const p of particles) if (p.target) p.a = scene === 'text' ? 1 - ta * .55 : Math.max(0, 1 - sceneT / 1.2);
+  if (scene === 'end') particles = particles.filter(p => !p.target);
+  drawText(ta);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (flash > .01) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,236,200,${flash * .5})`; ctx.fillRect(0, 0, cv.width, cv.height); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.drawImage(vignC, 0, 0);
+}
+function frame(now) {
+  now /= 1000; const dt = Math.min(.05, last ? now - last : .016); last = now; T += dt; lastDt = dt;
+  dtAvg += (dt - dtAvg) * .1;
+  if (Q === 1 && scene !== 'start') { slowT = dtAvg > 1 / 42 ? slowT + dt : Math.max(0, slowT - dt); if (slowT > .7) { Q = .6; BUDGET = 1900; setFxRes(); } }
+  if (scene !== 'start') update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ================= input ================= */
+// starts by itself once the pictures are ready (or after 5 s at most)
+let begun = false;
+function begin() {
+  if (begun) return; begun = true; reset(false);
+}
+setTimeout(begin, 5000);
+// browsers only allow sound after the viewer touches the page, so the first tap anywhere switches it on
+function soundOn() {
+  audioInit();
+  ['pointerdown', 'keydown', 'touchend'].forEach(ev => removeEventListener(ev, soundOn, true));
+}
+['pointerdown', 'keydown', 'touchend'].forEach(ev => addEventListener(ev, soundOn, true));
+function hearts(x, y, n, spread) {
+  for (let i = 0; i < n; i++) floaters.push({ x: x + rnd(-1, 1) * spread, y, vx: rnd(-.06, .06) * L.Hc, vy: -rnd(.08, .16) * L.Hc, age: 0, life: rnd(1.6, 2.6), s: L.Hc * rnd(.0025, .005), ph: rnd(0, 7), col: pick(['#ff5c8a', '#ff8fb1', '#ff3b6b']) });
+}
+cv.addEventListener('pointerdown', e => {
+  audioInit(); if (scene !== 'end') return;
+  const [wx, wy] = toWorld(e.clientX, e.clientY), [lx, ly] = offerPoint('letter'), [rx, ry] = offerPoint('rose'), r = L.Hc * .09;
+  if (Math.hypot(wx - lx, wy - ly) < r * 1.3) openLetter();
+  else if (Math.hypot(wx - rx, wy - ry) < r * 1.2) hearts(rx, ry, 9, .03 * L.Hc);
+  else if (Math.abs(wx - me.x) < L.Hc * .25 && wy > L.ground - L.Hc) openLetter();
+  else hearts(wx, wy, 6, .02 * L.Hc);
+});
+
+/* ================= letter ================= */
+document.getElementById('lto').textContent = LETTER.to;
+document.getElementById('lbody').innerHTML = LETTER.body.map(p => `<p>${p.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</p>`).join('');
+document.getElementById('lfrom').textContent = LETTER.from;
+function openLetter() { document.getElementById('letterWrap').classList.add('open'); noise('bandpass', 2500, .15, .3, .05); }
+document.getElementById('closeL').onclick = () => document.getElementById('letterWrap').classList.remove('open');
+document.getElementById('letterWrap').addEventListener('click', e => { if (e.target.id === 'letterWrap') e.currentTarget.classList.remove('open'); });
+
+function relayout() {
+  const wasX = me.x != null && W ? me.x / W : null;
+  resize(); buildVignette();
+  if (wasX != null && me.state !== 'away') me.x = wasX * W;
+  updateCam(0, true);
+}
+let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(relayout, 150); });
+relayout(); requestAnimationFrame(frame);
+
+}
+</script>
+</body>
+</html>
